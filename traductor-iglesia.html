@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Traductor para la prédica</title>
+<style>
+  body{margin:0 auto;max-width:1120px;padding:20px 16px 40px;font:17px/1.5 system-ui,sans-serif;color:#211d2b;background:#f6f5f8}
+  h1{font-size:24px;margin:0 0 8px}
+  h2{font-size:18px;margin:28px 0 4px}
+  p{margin:6px 0;max-width:70ch}
+  .fila{display:flex;flex-wrap:wrap;gap:10px 14px;margin:12px 0;align-items:end}
+  .fila label{display:grid;gap:4px;font-size:14px;color:#544d63}
+  .fila label.marca{display:flex;align-items:center;gap:8px;min-height:44px;font-size:16px;color:inherit}
+  button,select,textarea{font:inherit;border:1px solid #bbb5c6;border-radius:6px;background:#fff;color:#211d2b}
+  button,select{font-size:16px;min-height:44px;padding:0 14px;max-width:100%}
+  label select{max-width:260px}
+  button{cursor:pointer}
+  button:disabled,select:disabled{opacity:.6;cursor:default}
+  input[type=checkbox]{width:20px;height:20px;margin:0}
+  input[type=range]{height:44px;width:150px;margin:0;accent-color:#54338c}
+  .fuerte{background:#54338c;border-color:#54338c;color:#fff;font-weight:600}
+  .activo{background:#a3281c;border-color:#a3281c;color:#fff;font-weight:600}
+  .dos{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .dos label{font-weight:600}
+  textarea{box-sizing:border-box;width:100%;min-height:110px;margin-top:6px;padding:12px;font-weight:400}
+  #texto,#traducido{height:26vh;min-height:150px}
+  #vista{width:min(100%,480px);aspect-ratio:16/9;margin:12px 0;border-radius:6px;overflow:hidden;background:#000}
+  #parcial{min-height:1.5em;color:#544d63}
+  #calidad{font-size:15px;color:#544d63}
+  #aviso{color:#a3281c}
+  #vista.llena{position:fixed;inset:0;width:100%;height:100%;aspect-ratio:auto;margin:0;border-radius:0;z-index:9}
+  #calidad:empty,#aviso:empty{display:none}
+  @media(max-width:700px){.dos{grid-template-columns:1fr}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-apple.png">
+<meta name="theme-color" content="#54338c">
+</head>
+<body>
+<p style="margin:0"><a href="./" style="color:inherit">Menú</a></p>
+<h1>Traductor para la prédica</h1>
+<div class="fila">
+  <label>El predicador habla en <select id="idioma"><option value="es-US" selected>Español (Latinoamérica y EE. UU.)</option>
+<option value="es-ES">Español (España)</option>
+<option value="en-US">Inglés</option>
+<option value="pt-BR">Portugués</option>
+<option value="fr-FR">Francés</option>
+<option value="it-IT">Italiano</option>
+<option value="de-DE">Alemán</option></select></label>
+  <label>Traducir al <select id="destino"><option value="es-US">Español (Latinoamérica y EE. UU.)</option>
+<option value="es-ES">Español (España)</option>
+<option value="en-US" selected>Inglés</option>
+<option value="pt-BR">Portugués</option>
+<option value="fr-FR">Francés</option>
+<option value="it-IT">Italiano</option>
+<option value="de-DE">Alemán</option></select></label>
+  <button id="hablar" class="fuerte">Empezar</button>
+  <button id="proyectar">Abrir pantalla del proyector</button>
+  <button id="negro">Pantalla en negro</button>
+</div>
+<p id="parcial" role="status">Pulsa Empezar cuando el micrófono esté listo.</p>
+<p id="aviso" role="alert"></p>
+<div id="vista" aria-label="Vista previa del proyector"></div>
+<div class="fila">
+  <label>Tamaño de letra <input type="range" id="tamano" min="3" max="10" step="0.5" value="5.5"></label>
+  <label>Colores <select id="colores"><option value="oscuro">Blanco sobre negro</option><option value="claro">Negro sobre blanco</option><option value="amarillo">Amarillo sobre negro</option></select></label>
+  <label class="marca"><input type="checkbox" id="verOriginal"> Mostrar también el original</label>
+</div>
+
+<h2>Versículo o anuncio</h2>
+<p>Pega aquí el texto exacto de la Biblia que use tu iglesia. Se muestra solo, hasta que lo quites. La traducción sigue por detrás.</p>
+<textarea id="tarjeta" aria-label="Versículo o anuncio"></textarea>
+<div class="fila"><button id="mostrarTarjeta">Mostrar en la pantalla</button><button id="quitarTarjeta" disabled>Quitar</button></div>
+
+<h2>Voz traducida para audífonos</h2>
+<p>Suena por la salida de audio de esta computadora. No la pongas en los parlantes del templo: el micrófono la captaría.</p>
+<div class="fila">
+  <label class="marca"><input type="checkbox" id="leer"> Leer la traducción</label>
+  <label>Voz y acento <select id="voz"></select></label>
+  <button id="probar">Probar voz</button>
+  <label>Velocidad <select id="velocidad"><option value="1">Normal</option><option value="1.15" selected>Ágil</option><option value="1.3">Rápida</option></select></label>
+  <button id="callar">Callar voz</button>
+</div>
+<p id="calidad"></p>
+
+<h2>Texto de la prédica</h2>
+<div class="dos">
+  <label>Original<textarea id="texto"></textarea></label>
+  <label>Traducción<textarea id="traducido"></textarea></label>
+</div>
+<div class="fila"><button id="guardar">Guardar .txt</button><button id="borrar">Empezar una prédica nueva</button></div>
+
+<h2>Palabras que siempre se equivocan</h2>
+<p>Una por línea, con la forma <b>lo que sale = lo que debe salir</b>. Se guardan en este navegador.</p>
+<div class="dos">
+  <label>En el dictado<textarea id="arregloEntrada"></textarea></label>
+  <label>En la traducción<textarea id="arregloSalida"></textarea></label>
+</div>
+<div class="fila"><label>Traductor <select id="motor"><option value="chrome">Del navegador (en tu equipo)</option><option value="mymemory">MyMemory (por internet, límite diario)</option></select></label></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+const MAX_PALABRAS = 28; // el predicador no hace pausas: la frase se cierra al llegar a este largo
+const GUARDA = 5;        // las últimas palabras aún pueden cambiar, así que esperan a la frase siguiente
+const PAUSA = 1500;      // ms de silencio para cerrar la frase
+let escuchando = false, rec = null, reloj = 0;
+let base = 0, hechas = 0;          // resultado abierto y palabras suyas ya traducidas
+let abierto = "", enVivo = "";     // frase a medias y su traducción provisional
+let enCola = 0, cierres = 0, traduciendo = false;
+let frases = [];
+const mostrar = (t) => { $("parcial").textContent = t; };
+const avisar = (t = "") => { $("aviso").textContent = t; };
+function agregar(caja, frase) {
+  const abajo = caja.scrollHeight - caja.scrollTop - caja.clientHeight < 60;
+  caja.value += (caja.value && !/\s$/.test(caja.value) ? " " : "") + frase;
+  if (abajo) caja.scrollTop = caja.scrollHeight;
+}
+const leerLocal = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const guardarLocal = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
+
+// ---------- CORRECCIONES ----------
+const INICIALES = {
+  arregloEntrada: "dios = Dios\njesús = Jesús\ncristo = Cristo\njesucristo = Jesucristo\nespíritu santo = Espíritu Santo\nsanta cena = Santa Cena",
+  arregloSalida: "Holy Supper = Lord's Supper",
+};
+const reglas = {};
+function leerReglas(id) {
+  reglas[id] = $(id).value.split("\n").map((l) => l.split("=").map((x) => x.trim()))
+    .filter((p) => p.length === 2 && p[0] && p[1])
+    .map(([mal, bien]) => [new RegExp("(?<![\\p{L}\\p{N}])" + mal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\p{L}\\p{N}])", "giu"), bien]);
+}
+for (const id of ["arregloEntrada", "arregloSalida"]) {
+  $(id).value = leerLocal(id) ?? INICIALES[id];
+  leerReglas(id);
+  $(id).oninput = () => { leerReglas(id); guardarLocal(id, $(id).value); };
+}
+const corregir = (t, id) => reglas[id].reduce((r, [mal, bien]) => r.replace(mal, () => bien), t);
+
+// ---------- 1. VOZ A TEXTO ----------
+function cerrar(palabras) {
+  if (!palabras.length) return;
+  const f = corregir(palabras.join(" "), "arregloEntrada");
+  cierres++;
+  enCola++;
+  agregar($("texto"), f);
+  encolar(f);
+}
+function alOir(e) {
+  if ($("aviso").textContent.startsWith("Se perdió internet")) avisar();
+  const palabras = (r) => r[0].transcript.trim().split(/\s+/).filter(Boolean);
+  while (base < e.results.length && e.results[base].isFinal) {
+    const p = palabras(e.results[base++]);
+    cerrar(p.slice(hechas));
+    hechas = Math.max(0, hechas - p.length);
+  }
+  let resto = [];
+  for (let i = base; i < e.results.length; i++) resto.push(...palabras(e.results[i]));
+  resto = resto.slice(hechas);
+  if (resto.length >= MAX_PALABRAS) {
+    const n = resto.length - GUARDA;
+    cerrar(resto.slice(0, n));
+    hechas += n;
+    resto = resto.slice(n);
+  }
+  abierto = resto.join(" ");
+  if (escuchando) mostrar(abierto ? "Oyendo: " + abierto : "Escuchando…");
+  clearTimeout(reloj);
+  if (abierto) reloj = setTimeout(() => { hechas += resto.length; cerrar(resto); abierto = ""; }, PAUSA);
+  traducirEnVivo();
+}
+function arrancar() {
+  if (!escuchando) return;
+  try { rec.start(); } catch { /* ya estaba en marcha */ }
+}
+let bloqueoPantalla = null;
+async function noDormir() {
+  try { bloqueoPantalla = await navigator.wakeLock.request("screen"); } catch { /* no disponible */ }
+}
+document.addEventListener("visibilitychange", () => { if (escuchando && document.visibilityState === "visible") noDormir(); });
+
+function empezar() {
+  avisar();
+  const este = (rec = new Reconocedor());
+  este.lang = $("idioma").value;
+  este.continuous = true;
+  este.interimResults = true;
+  este.onresult = alOir;
+  let sinRed = false;
+  este.onerror = (e) => {
+    const m = { "not-allowed": "No hay permiso para usar el micrófono. Actívalo en el navegador.",
+      "service-not-allowed": "No hay permiso para usar el micrófono. Actívalo en el navegador.",
+      "audio-capture": "No se encontró ningún micrófono.",
+      "language-not-supported": "Este navegador no reconoce ese idioma." }[e.error];
+    if (m) { detener("Detenido."); avisar(m); }
+    else if (e.error === "network") { sinRed = true; avisar("Se perdió internet. Sigo intentándolo."); }
+  };
+  este.onstart = () => { if (sinRed) { sinRed = false; } };
+  este.onend = () => {
+    clearTimeout(reloj);
+    // Si se cortó a mitad de frase, se conserva lo oído.
+    if (abierto) cerrar(abierto.split(" "));
+    abierto = "";
+    base = hechas = 0;
+    if (rec === este) setTimeout(arrancar, sinRed ? 2000 : 50);
+  };
+  base = hechas = 0;
+  escuchando = true;
+  $("hablar").textContent = "Detener";
+  $("hablar").className = "activo";
+  $("idioma").disabled = $("destino").disabled = true;
+  mostrar("Escuchando…");
+  prepararTraductor().catch(() => {}); // el clic autoriza la descarga del idioma
+  noDormir();
+  arrancar();
+}
+function detener(mensaje) {
+  escuchando = false;
+  rec?.stop();
+  bloqueoPantalla?.release().catch(() => {});
+  $("hablar").textContent = "Empezar";
+  $("hablar").className = "fuerte";
+  $("idioma").disabled = $("destino").disabled = false;
+  mostrar(mensaje);
+}
+
+// ---------- 2. TRADUCIR ----------
+const corto = (id) => $(id).value.split("-")[0];
+let guardado = { par: "", promesa: null };
+function prepararTraductor() {
+  const de = corto("idioma"), a = corto("destino"), par = de + ">" + a;
+  if (de === a || $("motor").value !== "chrome") return Promise.resolve(null);
+  if (guardado.par === par) return guardado.promesa;
+  if (!("Translator" in self)) return Promise.reject(new Error("Este navegador no trae traductor. Usa Chrome actualizado en la computadora, o elige MyMemory en «Traductor»."));
+  const promesa = Translator.create({
+    sourceLanguage: de, targetLanguage: a,
+    monitor(m) {
+      m.addEventListener("downloadprogress", (e) => {
+        avisar(e.loaded < 1 ? `Descargando el idioma, solo la primera vez: ${Math.round(e.loaded * 100)} %` : "");
+      });
+    },
+  }).catch((e) => {
+    console.error(e);
+    guardado = { par: "", promesa: null };
+    throw new Error("Chrome no pudo preparar ese idioma. Inténtalo otra vez o elige MyMemory en «Traductor».");
+  });
+  guardado = { par, promesa };
+  return promesa;
+}
+async function traducir(frase) {
+  const de = corto("idioma"), a = corto("destino");
+  if (de === a) return frase;
+  if ($("motor").value === "chrome") return (await prepararTraductor()).translate(frase);
+  let salida = "";
+  // MyMemory acepta textos cortos (500 bytes): se envía por trozos.
+  for (const trozo of partir(frase, 220)) {
+    let d;
+    try {
+      const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(trozo)}&langpair=${de}|${a}`);
+      d = await r.json();
+    } catch { throw new Error("MyMemory no responde. Revisa tu internet."); }
+    if (Number(d.responseStatus) !== 200) throw new Error("MyMemory no pudo traducir. Puede que hayas llegado a su límite gratuito diario.");
+    salida += (salida ? " " : "") + d.responseData.translatedText;
+  }
+  return salida;
+}
+function partir(texto, max) {
+  const trozos = [];
+  for (const f of texto.match(/[^.!?…\n]+[.!?…]*\s*/g) ?? [texto]) {
+    let actual = "";
+    for (const p of f.trim().split(/\s+/)) {
+      if (actual && (actual + " " + p).length > max) { trozos.push(actual); actual = ""; }
+      actual += (actual ? " " : "") + p;
+    }
+    if (actual) trozos.push(actual);
+  }
+  return trozos;
+}
+// Las frases se traducen de una en una para conservar el orden.
+let cola = Promise.resolve();
+function encolar(frase) {
+  cola = cola.then(async () => {
+    try {
+      const t = corregir(await traducir(frase), "arregloSalida");
+      frases.push({ original: frase, traduccion: t });
+      agregar($("traducido"), t);
+      if ($("leer").checked) decir(t);
+    } catch (e) { avisar(e.message); }
+    enCola--;
+    if (!enCola && !abierto) enVivo = "";
+    pintar();
+  });
+}
+// Mientras se habla, se traduce también la frase a medias, para que la pantalla no espere al punto final.
+async function traducirEnVivo() {
+  if (traduciendo || $("motor").value !== "chrome" || !abierto) return;
+  traduciendo = true;
+  const texto = corregir(abierto, "arregloEntrada"), turno = cierres;
+  try {
+    const t = corregir(await traducir(texto), "arregloSalida");
+    if (turno === cierres && !enCola) { enVivo = t; pintar(); }
+  } catch { /* el aviso sale al cerrar la frase */ }
+  traduciendo = false;
+  if (abierto && corregir(abierto, "arregloEntrada") !== texto) setTimeout(traducirEnVivo, 350);
+}
+
+// ---------- 3. TEXTO A VOZ ----------
+const pendientes = [];
+let sonando = null, seguro = 0;
+function decir(texto) {
+  // Las voces «Google» se cortan con textos largos. Las demás entonan mejor con la frase entera.
+  const max = /^Google/.test(vozElegida()?.name) ? 180 : 400;
+  let bloque = "";
+  for (const t of partir(texto, max)) {
+    if (bloque && (bloque + " " + t).length > max) { pendientes.push(bloque); bloque = ""; }
+    bloque += (bloque ? " " : "") + t;
+  }
+  if (bloque) pendientes.push(bloque);
+  if (!sonando) siguiente();
+}
+function siguiente() {
+  clearTimeout(seguro);
+  const t = pendientes.shift();
+  if (!t) { sonando = null; return; }
+  const u = (sonando = new SpeechSynthesisUtterance(t));
+  const voz = vozElegida();
+  u.lang = voz ? voz.lang.replace("_", "-") : $("destino").value;
+  u.voice = voz ?? null;
+  // Si la voz se atrasa respecto al predicador, acelera un poco hasta alcanzarlo.
+  u.rate = Math.min(1.5, Number($("velocidad").value) * (1 + 0.12 * Math.max(0, pendientes.length - 1)));
+  u.onend = u.onerror = () => { if (sonando === u) siguiente(); };
+  seguro = setTimeout(() => { if (sonando === u) { speechSynthesis.cancel(); siguiente(); } }, 8000 + t.length * 150);
+  speechSynthesis.speak(u);
+}
+function callar() {
+  pendientes.length = 0;
+  sonando = null;
+  clearTimeout(seguro);
+  speechSynthesis.cancel();
+}
+// Nota de cada voz por su nombre: las neuronales primero, las de broma de la Mac fuera.
+const BROMA = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph|deranged|hysterical|pipe organ|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+function nota(v) {
+  if (/natural|neural/i.test(v.name)) return 5;
+  if (/premium|prémium|premio/i.test(v.name + v.voiceURI)) return 4;
+  if (/enhanced|mejorada|optimizada/i.test(v.name + v.voiceURI)) return 3;
+  if (/^google/i.test(v.name)) return 2;
+  return 1;
+}
+const ETIQUETA = { 5: "muy natural", 4: "natural", 3: "mejorada", 2: "aceptable", 1: "básica" };
+const region = new Intl.DisplayNames(["es"], { type: "region", fallback: "code" });
+const clave = () => "voz-" + corto("destino");
+function vocesDisponibles() {
+  const quiere = $("destino").value;
+  return speechSynthesis.getVoices()
+    .filter((v) => v.lang.replace("_", "-").split("-")[0] === corto("destino") && !BROMA.test(v.name))
+    .sort((x, y) => nota(y) - nota(x) || (y.lang.replace("_", "-") === quiere) - (x.lang.replace("_", "-") === quiere) || x.name.localeCompare(y.name));
+}
+function vozElegida() {
+  const voces = vocesDisponibles();
+  return voces.find((v) => v.voiceURI === $("voz").value) ?? voces[0];
+}
+function listarVoces() {
+  const voces = vocesDisponibles();
+  const grupos = new Map();
+  for (const v of voces) {
+    const pais = v.lang.replace("_", "-").split("-").find((t, i) => i && /^([A-Z]{2}|\d{3})$/.test(t));
+    const nombre = pais ? "Acento: " + region.of(pais) : "Otros";
+    if (!grupos.has(nombre)) grupos.set(nombre, document.createElement("optgroup")).get(nombre).label = nombre;
+    grupos.get(nombre).append(new Option(`${v.name.replace(/^Microsoft | Online \(Natural\).*$/g, "")} (${ETIQUETA[nota(v)]})`, v.voiceURI));
+  }
+  $("voz").replaceChildren(new Option(voces[0] ? "La mejor disponible" : "No hay voces de este idioma", ""), ...grupos.values());
+  let previa = "";
+  try { previa = localStorage.getItem(clave()) ?? ""; } catch { /* sin almacenamiento */ }
+  if (voces.some((v) => v.voiceURI === previa)) $("voz").value = previa;
+  $("calidad").textContent = voces.length && nota(voces[0]) < 3
+    ? "Solo hay voces básicas para este idioma. Para una más natural, abre esta página en Microsoft Edge o descarga una voz Premium en tu Mac." : "";
+}
+speechSynthesis.onvoiceschanged = listarVoces;
+listarVoces();
+
+// ---------- 4. PROYECTOR ----------
+const PALETA = { oscuro: ["#000", "#fff", "#b8b8b8"], claro: ["#fff", "#000", "#555"], amarillo: ["#000", "#ffe14d", "#c9b86a"] };
+let pantalla = null, negro = false, tarjeta = "";
+function pintarEn(caja) {
+  const [fondo, tinta, tenue] = PALETA[$("colores").value];
+  const doc = caja.ownerDocument;
+  caja.replaceChildren();
+  const marco = doc.createElement("div");
+  marco.style.cssText = `box-sizing:border-box;container-type:size;height:100%;width:100%;overflow:hidden;background:${negro ? "#000" : fondo};color:${tinta}`;
+  const lienzo = doc.createElement("div");
+  lienzo.style.cssText = `box-sizing:border-box;height:100%;overflow:hidden;display:flex;flex-direction:column;justify-content:${tarjeta ? "center" : "flex-end"};padding:4cqh 5cqw;font:600 ${$("tamano").value}cqw/1.3 system-ui,sans-serif`;
+  marco.append(lienzo);
+  caja.append(marco);
+  if (negro) return;
+  const linea = (texto, color, extra = "") => {
+    const p = doc.createElement("div");
+    p.textContent = texto;
+    p.style.cssText = `color:${color};white-space:pre-wrap;overflow-wrap:anywhere;flex:none;${extra}`;
+    lienzo.append(p);
+    return p;
+  };
+  if (tarjeta) {
+    const p = linea(tarjeta, tinta);
+    // El versículo se encoge hasta caber entero.
+    for (let t = Number($("tamano").value); t > 1.5 && p.offsetHeight > marco.clientHeight * 0.92; t -= 0.25) lienzo.style.fontSize = t + "cqw";
+    return;
+  }
+  const p = linea(frases.slice(-6).map((f) => f.traduccion).join(" "), tinta);
+  if (enVivo) {
+    const v = doc.createElement("span");
+    v.textContent = " " + enVivo;
+    v.style.color = tenue;
+    p.append(v);
+  }
+  if ($("verOriginal").checked) {
+    linea([frases.at(-1)?.original, abierto].filter(Boolean).join(" ").split(" ").slice(-16).join(" "), tenue, "font-size:.5em;font-weight:400;margin-top:.6em");
+  }
+}
+function pintar() {
+  pintarEn($("vista"));
+  if (pantalla && !pantalla.closed) pintarEn(pantalla.document.body);
+}
+$("proyectar").onclick = () => {
+  // En iPad no hay segunda ventana: la vista previa ocupa toda la pantalla.
+  if (TACTIL) { $("vista").classList.add("llena"); pintar(); return; }
+  if (pantalla && !pantalla.closed) return pantalla.focus();
+  pantalla = window.open("", "", "popup,width=960,height=540");
+  if (!pantalla) return avisar("El navegador bloqueó la ventana. Permite las ventanas emergentes y vuelve a intentarlo.");
+  pantalla.document.title = "Pantalla del proyector";
+  pantalla.document.documentElement.style.height = "100%";
+  pantalla.document.body.style.cssText = "margin:0;height:100%;background:#000;cursor:none";
+  pantalla.document.body.ondblclick = () => {
+    const d = pantalla.document;
+    d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen();
+  };
+  pantalla.onresize = pintar;
+  mostrar("Arrastra la ventana nueva al proyector y haz doble clic en ella para llenar la pantalla.");
+  pintar();
+};
+$("vista").onclick = () => { $("vista").classList.remove("llena"); pintar(); };
+$("negro").onclick = () => {
+  negro = !negro;
+  $("negro").textContent = negro ? "Volver a mostrar" : "Pantalla en negro";
+  $("negro").className = negro ? "activo" : "";
+  pintar();
+};
+$("mostrarTarjeta").onclick = () => { tarjeta = $("tarjeta").value.trim(); $("quitarTarjeta").disabled = !tarjeta; pintar(); };
+$("quitarTarjeta").onclick = () => { tarjeta = ""; $("quitarTarjeta").disabled = true; pintar(); };
+for (const id of ["tamano", "colores"]) {
+  const v = leerLocal("pantalla-" + id);
+  if (v) $(id).value = v;
+  $(id).oninput = () => { guardarLocal("pantalla-" + id, $(id).value); pintar(); };
+}
+$("verOriginal").onchange = pintar;
+
+// ---------- BOTONES ----------
+// Abierta como archivo suelto, el navegador no recuerda el permiso del micrófono.
+if (location.protocol === "file:") avisar("Para que no te pida el micrófono a cada rato, abre la app desde su dirección web, no como archivo.");
+if (!Reconocedor) {
+  $("hablar").disabled = true;
+  mostrar("Este navegador no reconoce voz. Abre la página en Chrome o Edge.");
+}
+$("hablar").onclick = () => escuchando ? detener("Detenido.") : empezar();
+$("destino").onchange = () => { avisar(); listarVoces(); };
+$("motor").onchange = () => avisar();
+$("leer").onchange = () => { if (!$("leer").checked) callar(); };
+$("callar").onclick = callar;
+$("voz").onchange = () => guardarLocal(clave(), $("voz").value);
+const MUESTRA = {
+  es: "¡Hola! Me alegra mucho verte. ¿Cómo te fue hoy en la reunión?", en: "Hi! It's so good to see you. How did the meeting go today?",
+  pt: "Olá! Que bom ver você. Como foi a reunião hoje?", fr: "Bonjour ! Je suis ravi de vous voir. Comment s'est passée la réunion ?",
+  it: "Ciao! Che piacere vederti. Com'è andata oggi la riunione?", de: "Hallo! Schön, dich zu sehen. Wie war die Besprechung heute?",
+};
+$("probar").onclick = () => { callar(); decir(MUESTRA[corto("destino")]); };
+$("guardar").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeffORIGINAL\n\n" + $("texto").value + "\n\nTRADUCCIÓN\n\n" + $("traducido").value + "\n"], { type: "text/plain" }));
+  a.download = "predica.txt";
+  a.click();
+};
+$("borrar").onclick = () => {
+  if (!confirm("¿Borrar el texto de esta prédica?")) return;
+  callar();
+  frases = [];
+  enVivo = $("texto").value = $("traducido").value = "";
+  pintar();
+};
+window.onbeforeunload = (e) => { if (escuchando || $("texto").value) e.preventDefault(); };
+pintar();
+// Safari y iPad no traen traductor propio: se usa MyMemory.
+const TACTIL = navigator.maxTouchPoints > 1 && /iPad|iPhone|Mac/.test(navigator.userAgent);
+if (!("Translator" in self)) {
+  $("motor").value = "mymemory";
+  avisar("Este navegador no trae traductor propio. Se usa MyMemory, que envía el texto por internet y tiene un límite diario. Para sesiones largas, usa Chrome o Edge en una computadora.");
+}
+// En iPad, la voz solo suena si se activa con un toque.
+if (TACTIL) $("hablar").addEventListener("click", () => speechSynthesis.speak(new SpeechSynthesisUtterance("")), { once: true });
+if (location.protocol !== "file:" && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

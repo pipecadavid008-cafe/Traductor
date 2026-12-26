@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dictado y traducción</title>
+<style>
+  body{margin:0 auto;max-width:1040px;padding:24px 16px;font:17px/1.5 system-ui,sans-serif;color:#1d2430;background:#f6f7f9}
+  h1{font-size:24px;margin:0 0 16px}
+  .fila{display:flex;flex-wrap:wrap;gap:10px 14px;margin:12px 0;align-items:end}
+  .fila label{display:grid;gap:4px;font-size:14px;color:#4c5666}
+  .fila label.marca{display:flex;align-items:center;gap:8px;min-height:44px;font-size:16px;color:inherit}
+  button,select{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border:1px solid #b9c0cc;border-radius:6px;background:#fff;color:#1d2430;max-width:100%}
+  label select{max-width:250px}
+  button{cursor:pointer}
+  button:disabled,select:disabled{opacity:.6;cursor:default}
+  input[type=checkbox]{width:20px;height:20px;margin:0}
+  #hablar{background:#1f4fa3;border-color:#1f4fa3;color:#fff;font-weight:600}
+  #hablar.activo{background:#a62b1f;border-color:#a62b1f}
+  .textos{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .textos label{font-weight:600}
+  textarea{box-sizing:border-box;width:100%;height:38vh;min-height:180px;margin-top:6px;padding:14px;font:inherit;font-weight:400;border:1px solid #b9c0cc;border-radius:6px;background:#fff;color:inherit}
+  #parcial{min-height:3em;color:#4c5666;margin:8px 0}
+  #calidad{margin:8px 0;font-size:15px;color:#4c5666}
+  #calidad:empty{display:none}
+  #aviso{color:#a62b1f;margin:8px 0}
+  #aviso:empty{display:none}
+  @media(max-width:700px){.textos{grid-template-columns:1fr}textarea{height:26vh}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-apple.png">
+<meta name="theme-color" content="#54338c">
+</head>
+<body>
+<p style="margin:0"><a href="./" style="color:inherit">Menú</a></p>
+<h1>Dictado y traducción</h1>
+<div class="fila">
+  <label>Hablo en <select id="idioma">
+    <option value="es-US">Español (Latinoamérica y EE. UU.)</option><option value="es-ES">Español (España)</option>
+    <option value="en-US">Inglés</option><option value="pt-BR">Portugués</option><option value="fr-FR">Francés</option>
+    <option value="it-IT">Italiano</option><option value="de-DE">Alemán</option></select></label>
+  <label>Traducir al <select id="destino">
+    <option value="en-US">Inglés</option><option value="es-US">Español</option><option value="pt-BR">Portugués</option>
+    <option value="fr-FR">Francés</option><option value="it-IT">Italiano</option><option value="de-DE">Alemán</option></select></label>
+  <label>Traductor <select id="motor">
+    <option value="chrome">De Chrome (en tu equipo)</option>
+    <option value="mymemory">MyMemory (por internet)</option></select></label>
+  <button id="hablar">Empezar</button>
+</div>
+<div class="fila">
+  <label class="marca"><input type="checkbox" id="leer" checked> Leer la traducción en voz alta</label>
+  <label class="marca"><input type="checkbox" id="audifonos"> Uso audífonos</label>
+  <label>Voz y acento <select id="voz"></select></label>
+  <button id="probar">Probar voz</button>
+  <label>Velocidad <select id="velocidad"><option value="0.85">Lenta</option><option value="1" selected>Normal</option><option value="1.2">Rápida</option></select></label>
+</div>
+<p id="calidad"></p>
+<p id="parcial" role="status">Pulsa Empezar y habla.</p>
+<p id="aviso" role="alert"></p>
+<div class="textos">
+  <label>Lo que dices<textarea id="texto"></textarea></label>
+  <label>Traducción<textarea id="traducido"></textarea></label>
+</div>
+<div class="fila">
+  <button id="retraducir">Traducir todo de nuevo</button>
+  <button id="leerTodo">Leer traducción</button>
+  <button id="callar">Callar voz</button>
+  <button id="copiar">Copiar traducción</button>
+  <button id="guardar">Guardar .txt</button>
+  <button id="borrar">Borrar</button>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
+const PAUSA = 900; // ms sin palabras nuevas para dar la frase por terminada. Menos = más rápido, pero corta más.
+let escuchando = false, rec = null, reloj = 0;
+const mostrar = (t) => { $("parcial").textContent = t; };
+const avisar = (t = "") => { $("aviso").textContent = t; };
+function agregar(caja, frase) {
+  caja.value += (caja.value && !/\s$/.test(caja.value) ? " " : "") + frase;
+  caja.scrollTop = caja.scrollHeight;
+}
+
+// El dictado suele llegar sin signos, y sin ellos la voz lee plano. Se añade mayúscula y punto o pregunta.
+const PREGUNTA = {
+  es: /^(qué|cómo|cuándo|dónde|adónde|quién|quiénes|cuál|cuáles|cuánto|cuánta|cuántos|cuántas|por qué|para qué)\s/i,
+  en: /^(who|what|when|where|why|how|which|do|does|did|can|could|would|will|is|are|was|were|have|has|should)\s/i,
+  pt: /^(quem|quando|onde|como|qual|quais|quanto|por que|o que)\s/i,
+  fr: /^(qui|quand|où|comment|pourquoi|combien|quel|quelle|est-ce)\s/i,
+  it: /^(chi|quando|dove|come|perché|quale|quanto|che cosa|cosa)\s/i,
+  de: /^(wer|was|wann|wo|warum|wie|welche|welcher|welches|wieso)\s/i,
+};
+function puntuar(frase) {
+  let f = frase[0].toLocaleUpperCase() + frase.slice(1);
+  if (/[.!?…]$/.test(f)) return f;
+  const de = corto("idioma");
+  if (!PREGUNTA[de]?.test(f)) return f + ".";
+  return (de === "es" ? "¿" : "") + f + "?";
+}
+
+// ---------- 1. VOZ A TEXTO ----------
+function arrancar() {
+  // Sin audífonos, el micrófono espera a que termine la voz para no dictarse a sí mismo.
+  if (!escuchando || (hablando() && !$("audifonos").checked)) return;
+  try { rec.start(); mostrar("Escuchando…"); } catch { /* ya estaba en marcha */ }
+}
+function empezar() {
+  avisar();
+  rec = new Reconocedor();
+  const este = rec;
+  este.lang = $("idioma").value;
+  este.continuous = true;
+  este.interimResults = true;
+  este.onresult = (e) => {
+    let provisional = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const frase = e.results[i][0].transcript.trim();
+      if (!e.results[i].isFinal) provisional += frase + " ";
+      else if (frase) { const f = puntuar(frase); agregar($("texto"), f); encolar(f); }
+    }
+    if (!escuchando) return;
+    mostrar(provisional || "Escuchando…");
+    clearTimeout(reloj);
+    // Chrome tarda en cerrar cada frase. Tras una pausa corta, le pedimos que la cierre ya.
+    if (provisional) reloj = setTimeout(() => este.stop(), PAUSA);
+  };
+  este.onerror = (e) => {
+    const m = { "not-allowed": "No hay permiso para usar el micrófono. Actívalo en el navegador.",
+      "service-not-allowed": "No hay permiso para usar el micrófono. Actívalo en el navegador.",
+      "audio-capture": "No se encontró ningún micrófono.", "network": "El dictado necesita conexión a internet.",
+      "language-not-supported": "Este navegador no reconoce ese idioma." }[e.error];
+    if (m) { detener("Detenido."); avisar(m); }
+  };
+  este.onend = () => { if (rec === este) setTimeout(arrancar, 80); };
+  escuchando = true;
+  $("hablar").textContent = "Detener";
+  $("hablar").classList.add("activo");
+  $("idioma").disabled = true;
+  prepararTraductor().catch(() => {}); // el clic autoriza a Chrome a descargar el idioma
+  arrancar();
+}
+function detener(mensaje) {
+  escuchando = false;
+  clearTimeout(reloj);
+  rec?.stop();
+  $("hablar").textContent = "Empezar";
+  $("hablar").classList.remove("activo");
+  $("idioma").disabled = false;
+  mostrar(mensaje);
+}
+
+// ---------- 2. TRADUCIR ----------
+const corto = (id) => $(id).value.split("-")[0];
+let guardado = { par: "", promesa: null };
+function prepararTraductor() {
+  const de = corto("idioma"), a = corto("destino"), par = de + ">" + a;
+  if (de === a || $("motor").value !== "chrome") return Promise.resolve(null);
+  if (guardado.par === par) return guardado.promesa;
+  if (!("Translator" in self)) return Promise.reject(new Error("Este navegador no trae traductor. Usa Chrome actualizado en la computadora, o elige MyMemory en «Traductor»."));
+  const promesa = Translator.create({
+    sourceLanguage: de, targetLanguage: a,
+    monitor(m) {
+      m.addEventListener("downloadprogress", (e) => {
+        avisar(e.loaded < 1 ? `Descargando el idioma, solo la primera vez: ${Math.round(e.loaded * 100)} %` : "");
+      });
+    },
+  }).catch((e) => {
+    console.error(e);
+    guardado = { par: "", promesa: null };
+    throw new Error("Chrome no pudo preparar ese idioma. Inténtalo otra vez o elige MyMemory en «Traductor».");
+  });
+  guardado = { par, promesa };
+  return promesa;
+}
+async function traducir(frase) {
+  const de = corto("idioma"), a = corto("destino");
+  if (de === a) return frase;
+  if ($("motor").value === "chrome") return (await prepararTraductor()).translate(frase);
+  let salida = "";
+  // MyMemory acepta textos cortos (500 bytes): se envía por trozos.
+  for (const trozo of partir(frase, 220)) {
+    let d;
+    try {
+      const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(trozo)}&langpair=${de}|${a}`);
+      d = await r.json();
+    } catch { throw new Error("MyMemory no responde. Revisa tu internet."); }
+    if (Number(d.responseStatus) !== 200) throw new Error("MyMemory no pudo traducir. Puede que hayas llegado a su límite gratuito diario.");
+    salida += (salida ? " " : "") + d.responseData.translatedText;
+  }
+  return salida;
+}
+function partir(texto, max) {
+  const trozos = [];
+  for (const f of texto.match(/[^.!?…\n]+[.!?…]*\s*/g) ?? [texto]) {
+    let actual = "";
+    for (const p of f.trim().split(/\s+/)) {
+      if (actual && (actual + " " + p).length > max) { trozos.push(actual); actual = ""; }
+      actual += (actual ? " " : "") + p;
+    }
+    if (actual) trozos.push(actual);
+  }
+  return trozos;
+}
+// Las frases se traducen de una en una para conservar el orden.
+let cola = Promise.resolve();
+function encolar(frase) {
+  cola = cola.then(async () => {
+    try {
+      const t = await traducir(frase);
+      agregar($("traducido"), t);
+      if ($("leer").checked) decir(t);
+    } catch (e) { avisar(e.message); }
+  });
+  return cola;
+}
+
+// ---------- 3. TEXTO A VOZ ----------
+const pendientes = [];
+let sonando = null, seguro = 0;
+const hablando = () => Boolean(sonando || pendientes.length);
+function decir(texto) {
+  // Las voces «Google» se cortan con textos largos. Las demás entonan mejor con la frase entera.
+  const max = /^Google/.test(vozElegida()?.name) ? 180 : 400;
+  let bloque = "";
+  for (const t of partir(texto, max)) {
+    if (bloque && (bloque + " " + t).length > max) { pendientes.push(bloque); bloque = ""; }
+    bloque += (bloque ? " " : "") + t;
+  }
+  if (bloque) pendientes.push(bloque);
+  if (!sonando) siguiente();
+}
+function siguiente() {
+  clearTimeout(seguro);
+  const t = pendientes.shift();
+  if (!t) { sonando = null; arrancar(); return; }
+  const u = (sonando = new SpeechSynthesisUtterance(t));
+  const voz = vozElegida();
+  u.lang = voz ? voz.lang.replace("_", "-") : $("destino").value;
+  u.voice = voz ?? null;
+  u.rate = Number($("velocidad").value);
+  u.onend = u.onerror = () => { if (sonando === u) siguiente(); };
+  seguro = setTimeout(() => { if (sonando === u) { speechSynthesis.cancel(); siguiente(); } }, 8000 + t.length * 150);
+  if (escuchando && !$("audifonos").checked) { clearTimeout(reloj); rec.stop(); mostrar("Leyendo la traducción. Espera para seguir hablando."); }
+  speechSynthesis.speak(u);
+}
+function callar() {
+  pendientes.length = 0;
+  sonando = null;
+  clearTimeout(seguro);
+  speechSynthesis.cancel();
+  arrancar();
+}
+// Nota de cada voz por su nombre: las neuronales primero, las de broma de la Mac fuera.
+const BROMA = /^(albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|kathy|ralph|deranged|hysterical|pipe organ|eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
+function nota(v) {
+  if (/natural|neural/i.test(v.name)) return 5;
+  if (/premium|prémium|premio/i.test(v.name + v.voiceURI)) return 4;
+  if (/enhanced|mejorada|optimizada/i.test(v.name + v.voiceURI)) return 3;
+  if (/^google/i.test(v.name)) return 2;
+  return 1;
+}
+const ETIQUETA = { 5: "muy natural", 4: "natural", 3: "mejorada", 2: "aceptable", 1: "básica" };
+const region = new Intl.DisplayNames(["es"], { type: "region", fallback: "code" });
+const clave = () => "voz-" + corto("destino");
+function vocesDisponibles() {
+  const quiere = $("destino").value;
+  return speechSynthesis.getVoices()
+    .filter((v) => v.lang.replace("_", "-").split("-")[0] === corto("destino") && !BROMA.test(v.name))
+    .sort((x, y) => nota(y) - nota(x) || (y.lang.replace("_", "-") === quiere) - (x.lang.replace("_", "-") === quiere) || x.name.localeCompare(y.name));
+}
+function vozElegida() {
+  const voces = vocesDisponibles();
+  return voces.find((v) => v.voiceURI === $("voz").value) ?? voces[0];
+}
+function listarVoces() {
+  const voces = vocesDisponibles();
+  const grupos = new Map();
+  for (const v of voces) {
+    const pais = v.lang.replace("_", "-").split("-").find((t, i) => i && /^([A-Z]{2}|\d{3})$/.test(t));
+    const nombre = pais ? "Acento: " + region.of(pais) : "Otros";
+    if (!grupos.has(nombre)) grupos.set(nombre, document.createElement("optgroup")).get(nombre).label = nombre;
+    grupos.get(nombre).append(new Option(`${v.name.replace(/^Microsoft | Online \(Natural\).*$/g, "")} (${ETIQUETA[nota(v)]})`, v.voiceURI));
+  }
+  $("voz").replaceChildren(new Option(voces[0] ? "La mejor disponible" : "No hay voces de este idioma", ""), ...grupos.values());
+  let previa = "";
+  try { previa = localStorage.getItem(clave()) ?? ""; } catch { /* sin almacenamiento */ }
+  if (voces.some((v) => v.voiceURI === previa)) $("voz").value = previa;
+  $("calidad").textContent = voces.length && nota(voces[0]) < 3
+    ? "Solo hay voces básicas para este idioma. Para una más natural, abre esta página en Microsoft Edge o descarga una voz Premium en tu Mac." : "";
+}
+speechSynthesis.onvoiceschanged = listarVoces;
+listarVoces();
+
+// ---------- BOTONES ----------
+// Abierta como archivo suelto, el navegador no recuerda el permiso del micrófono.
+if (location.protocol === "file:") avisar("Para que no te pida el micrófono a cada rato, abre la app desde su dirección web, no como archivo.");
+if (!Reconocedor) {
+  $("hablar").disabled = true;
+  mostrar("Este navegador no reconoce voz. Abre la página en Chrome.");
+}
+$("hablar").onclick = () => escuchando ? detener("Detenido.") : empezar();
+$("destino").onchange = () => { avisar(); listarVoces(); if (escuchando) prepararTraductor().catch((e) => avisar(e.message)); };
+$("motor").onchange = () => avisar();
+$("retraducir").onclick = () => {
+  avisar();
+  callar();
+  prepararTraductor().catch(() => {});
+  cola = cola.then(async () => {
+    try {
+      const partes = [];
+      for (const linea of $("texto").value.split("\n")) partes.push(linea.trim() ? await traducir(linea) : "");
+      $("traducido").value = partes.join("\n");
+    } catch (e) { avisar(e.message); }
+  });
+};
+$("leerTodo").onclick = () => { callar(); if ($("traducido").value.trim()) decir($("traducido").value); };
+$("callar").onclick = callar;
+$("voz").onchange = () => { try { localStorage.setItem(clave(), $("voz").value); } catch { /* sin almacenamiento */ } };
+const MUESTRA = {
+  es: "¡Hola! Me alegra mucho verte. ¿Cómo te fue hoy en la reunión?", en: "Hi! It's so good to see you. How did the meeting go today?",
+  pt: "Olá! Que bom ver você. Como foi a reunião hoje?", fr: "Bonjour ! Je suis ravi de vous voir. Comment s'est passée la réunion ?",
+  it: "Ciao! Che piacere vederti. Com'è andata oggi la riunione?", de: "Hallo! Schön, dich zu sehen. Wie war die Besprechung heute?",
+};
+$("probar").onclick = () => { callar(); decir(MUESTRA[corto("destino")]); };
+$("copiar").onclick = async () => {
+  try { await navigator.clipboard.writeText($("traducido").value); }
+  catch { $("traducido").select(); document.execCommand("copy"); }
+  $("copiar").textContent = "Copiado";
+  setTimeout(() => { $("copiar").textContent = "Copiar traducción"; }, 1500);
+};
+$("guardar").onclick = () => {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeffORIGINAL\n\n" + $("texto").value + "\n\nTRADUCCIÓN\n\n" + $("traducido").value + "\n"], { type: "text/plain" }));
+  a.download = "dictado.txt";
+  a.click();
+};
+$("borrar").onclick = () => { if (confirm("¿Borrar los dos textos?")) { callar(); $("texto").value = $("traducido").value = ""; avisar(); } };
+// Safari y iPad no traen traductor propio: se usa MyMemory.
+const TACTIL = navigator.maxTouchPoints > 1 && /iPad|iPhone|Mac/.test(navigator.userAgent);
+if (!("Translator" in self)) {
+  $("motor").value = "mymemory";
+  avisar("Este navegador no trae traductor propio. Se usa MyMemory, que envía el texto por internet y tiene un límite diario. Para sesiones largas, usa Chrome o Edge en una computadora.");
+}
+// En iPad, la voz solo suena si se activa con un toque.
+if (TACTIL) $("hablar").addEventListener("click", () => speechSynthesis.speak(new SpeechSynthesisUtterance("")), { once: true });
+if (location.protocol !== "file:" && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
